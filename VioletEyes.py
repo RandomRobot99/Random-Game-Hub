@@ -1,17 +1,12 @@
 import random
-import base64
-import json
-import zlib
 
 
 def prRed(s): print("\033[91m {}\033[00m".format(s))
 def prGreen(s): print("\033[92m {}\033[00m".format(s))
 def prYellow(s): print("\033[93m {}\033[00m".format(s))
-def prLightPurple(s): print("\033[94m {}\033[00m".format(s))
 def prPurple(s): print("\033[95m {}\033[00m".format(s))
 def prCyan(s): print("\033[96m {}\033[00m".format(s))
 def prLightGray(s): print("\033[97m {}\033[00m".format(s))
-def prBlack(s): print("\033[90m {}\033[00m".format(s))
 
 PURPLE = "\033[95m"
 END = "\033[0m"
@@ -41,100 +36,6 @@ def print_class_line(number, class_name):
         print(purple(f"{number}. {class_name}"))
     else:
         color_func(f"{number}. {class_name}")
-
-
-# ============ ACCOUNT SYSTEM ============
-
-ACCOUNTS = {}          # username -> {"username", "password", "character"}
-LOGGED_IN = None
-
-
-def make_save_code(account):
-    """Turn an account into a copy-paste code."""
-    raw = json.dumps(
-        account, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")
-    compressed = zlib.compress(raw, level=9)
-    return base64.b85encode(compressed).decode("ascii")
-
-
-def load_save_code(code):
-    """Turn a save code back into an account. Returns None if invalid."""
-    try:
-        compressed = base64.b85decode(code.strip().encode("ascii"))
-        raw = zlib.decompress(compressed)
-        account = json.loads(raw.decode("utf-8"))
-        if (
-            isinstance(account, dict)
-            and "username" in account
-            and "password" in account
-        ):
-            return account
-    except Exception:
-        pass
-    return None
-
-
-def account_menu():
-    """Runs at startup. Returns the username of the logged-in player."""
-    while True:
-        print("=== Account Menu ===")
-        prGreen("1. Create account")
-        prCyan("2. Log in")
-        prYellow("3. Load account from save code")
-        prLightGray("4. Play as guest")
-        choice = input("Select 1-4: ").strip()
-        if choice == "1":
-            username = input("Choose a username: ").strip()
-            if not username:
-                print("Username can't be empty.")
-            elif username in ACCOUNTS:
-                print("That username is taken this session. Log in instead, or pick another.")
-            else:
-                password = input("Choose a password: ").strip()
-                ACCOUNTS[username] = {
-                    "username": username,
-                    "password": password,
-                    "character": None,
-                }
-                prGreen("Account created!")
-                return username
-        elif choice == "2":
-            username = input("Username: ").strip()
-            password = input("Password: ").strip()
-            acc = ACCOUNTS.get(username)
-            if acc and acc["password"] == password:
-                prCyan(f"Welcome back, {username}!")
-                return username
-            prRed("Wrong username or password.")
-        elif choice == "3":
-            code = input("Paste your save code: ")
-            acc = load_save_code(code)
-            if acc:
-                ACCOUNTS[acc["username"]] = acc
-                prYellow(f"Save code loaded. Welcome back, {acc['username']}!")
-                return acc["username"]
-            prRed("That code is invalid or corrupted.")
-        elif choice == "4":
-            prLightGray("Playing as guest. Your character won't be saveable.")
-            return "guest"
-        else:
-            prRed("Invalid choice.")
-
-
-def offer_save():
-    """After playing (including on quit), offer the logged-in player a save code."""
-    global castMember
-    if LOGGED_IN == "guest" or LOGGED_IN not in ACCOUNTS:
-        return
-    ACCOUNTS[LOGGED_IN]["character"] = castMember
-    save = input("Type SAVE to get your save code (anything else to skip): ").strip().lower()
-    if save == "save":
-        print()
-        print("=== YOUR SAVE CODE (copy this somewhere safe) ===")
-        print(make_save_code(ACCOUNTS[LOGGED_IN]))
-        print("=== Paste it into option 3 next time you play ===")
-        print()
 
 
 def Watching():
@@ -201,18 +102,8 @@ def Watching():
             print("You see a faint outline of an eye.")
 
 
-gameloop = False
-
-
 def roll():
     return random.randint(1, 6)
-
-
-def roll2():
-    return random.randint(7, 14)
-
-
-WLKG = roll2()
 
 
 def WatcherNameMaker():
@@ -298,7 +189,6 @@ def random_error():
 
 
 def Cast_Selector():
-    global WLKG
     castMember = {
         "strength": "",
         "speed": "",
@@ -694,30 +584,11 @@ def response():
 
 
 def play_violet_eyes():
-    """Runs one session of Violet Eyes. Saving happens on quit too."""
+    """Runs one session of Violet Eyes."""
     global castMember
-
-    # If the logged-in account has a saved character, offer to load it.
-    saved = None
-    if LOGGED_IN != "guest" and LOGGED_IN in ACCOUNTS:
-        saved = ACCOUNTS[LOGGED_IN].get("character")
-    if saved:
-        use = input(
-            f"Saved character found: {saved['name']} {saved['last_name']}. "
-            "Type LOAD to use them, anything else to make a new one: "
-        ).strip().lower()
-        if use == "load":
-            castMember = saved
-            print("Character loaded.")
-        else:
-            castMember = Cast_Selector()
-    else:
-        castMember = Cast_Selector()
-
+    castMember = Cast_Selector()
     if castMember is None:
-        # Creation was cancelled; any older saved character stays untouched.
         return False
-
     begin = input("Type Begin to continue (or QUIT to return to the hub) ")
     GAMESTART(begin)
     storypart1()
@@ -726,17 +597,8 @@ def play_violet_eyes():
     StoryPart2()
     response()
     Watching()
-
-    offer_save()   # runs whether the story was finished or the player quit early
     return False
 
 
-def main():
-    global LOGGED_IN
-    print("Welcome to Violet Eyes")
-    LOGGED_IN = account_menu()
-    play_violet_eyes()
-
-
 if __name__ == "__main__":
-    main()
+    play_violet_eyes()
