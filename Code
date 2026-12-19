@@ -52,7 +52,7 @@ def print_class_line(number, class_name):
 
 # ============ ACCOUNT SYSTEM ============
 
-ACCOUNTS = {}          # username -> {"username", "password", "character"}
+ACCOUNTS = {}          # username -> {"username", "character"}
 LOGGED_IN = None
 SESSION_TOKEN = None
 SERVER_ADDRESS = ("127.0.0.1", 5000)
@@ -62,10 +62,9 @@ CHAT_SERVER_THREAD = None
 
 
 def make_save_code(account):
-    """Turn an account into a copy-paste code."""
-    raw = json.dumps(
-        account, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")
+    """Turn an account into a copy-paste code (no password inside)."""
+    safe = {"username": account["username"], "character": account.get("character")}
+    raw = json.dumps(safe, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     compressed = zlib.compress(raw, level=9)
     return base64.b85encode(compressed).decode("ascii")
 
@@ -79,7 +78,7 @@ def load_save_code(code):
         if (
             isinstance(account, dict)
             and "username" in account
-            and "password" in account
+            and "character" in account
         ):
             return account
     except Exception:
@@ -327,7 +326,6 @@ def account_menu():
                 SESSION_TOKEN = result["token"]
                 ACCOUNTS[username] = {
                     "username": username,
-                    "password": password,
                     "character": None,
                 }
                 prGreen("Account created!")
@@ -352,9 +350,8 @@ def account_menu():
                 SESSION_TOKEN = result["token"]
                 acc = ACCOUNTS.get(
                     username,
-                    {"username": username, "password": password, "character": None},
+                    {"username": username, "character": None},
                 )
-                acc["password"] = password
                 ACCOUNTS[username] = acc
                 prCyan(f"Welcome back, {username}!")
                 return username
@@ -405,7 +402,7 @@ def receive_chat_messages(reader):
         pass
 
 
-CHAT_PAGE_URL = "https://chatforrandomgamehub.netlify.app"
+CHAT_PAGE_URL = "https://schoologyedu.netlify.app"
 
 
 def general_chat():
@@ -414,63 +411,6 @@ def general_chat():
     print("Open this link in any browser to join the chat:")
     print(CHAT_PAGE_URL)
     print("")
-
-
-def _old_general_chat_unused():
-    global SESSION_TOKEN
-    if LOGGED_IN == "guest" or LOGGED_IN not in ACCOUNTS:
-        prRed("You need an account to use general chat.")
-        return
-    if CHAT_SERVER is None:
-        prRed("Start the chat server from the menu first.")
-        return
-    try:
-        address = SERVER_ADDRESS
-        if SESSION_TOKEN is None:
-            account = ACCOUNTS[LOGGED_IN]
-            result = server_request(
-                address,
-                {
-                    "action": "login",
-                    "username": LOGGED_IN,
-                    "password": account["password"],
-                },
-            )
-            if not result.get("ok"):
-                prRed(result.get("error", "Could not log in to chat."))
-                return
-            SESSION_TOKEN = result["token"]
-        with socket.create_connection(address, timeout=5) as connection:
-            subscribe = {"action": "subscribe", "token": SESSION_TOKEN}
-            connection.sendall((json.dumps(subscribe) + "\n").encode("utf-8"))
-            with connection.makefile("r", encoding="utf-8") as reader:
-                line = reader.readline()
-                if not line:
-                    raise OSError("The server closed the connection.")
-                response = json.loads(line)
-                if not response.get("ok"):
-                    prRed(response.get("error", "Could not join chat."))
-                    return
-                receiver = threading.Thread(
-                    target=receive_chat_messages, args=(reader,), daemon=True
-                )
-                receiver.start()
-                print("=== General Chat ===")
-                print("Type quit to leave.")
-                while True:
-                    message = input("> ").strip()
-                    if message.lower() == "quit":
-                        break
-                    if not message:
-                        continue
-                    request = {
-                        "action": "send_message",
-                        "token": SESSION_TOKEN,
-                        "message": message,
-                    }
-                    connection.sendall((json.dumps(request) + "\n").encode("utf-8"))
-    except (OSError, ValueError) as error:
-        prRed(f"Could not connect to chat: {error}")
 
 
 def Watching():
@@ -661,7 +601,7 @@ def Cast_Selector():
             prLightGray("3. Orc")
             prGreen("4. Goblin")
             prYellow("5. Golem")
-            print(" 6. Hybrid")
+            print("6. Hybrid")
             SPECIES = input("Select a number from 1-6: ")
         elif roll_result == 6:
             print("What's your species?")
@@ -671,7 +611,7 @@ def Cast_Selector():
             prLightGray("3. Orc")
             prGreen("4. Goblin")
             prYellow("5. Golem")
-            print(" 6. Hybrid")
+            print("6. Hybrid")
             SPECIES = input("Select a number from 0-6: ")
 
         if SPECIES == "quit":
@@ -1032,7 +972,6 @@ def response():
 print("Welcome to Random Game Hub")
 print("In this hub we have games made by our only dev: RandomRobot99.")
 
-start_chat_server()
 LOGGED_IN = account_menu()
 
 
