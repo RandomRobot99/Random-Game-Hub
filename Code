@@ -405,7 +405,18 @@ def receive_chat_messages(reader):
         pass
 
 
+CHAT_PAGE_URL = "https://chatforrandomgamehub.netlify.app"
+
+
 def general_chat():
+    """Shows the browser chat link. Works from any device."""
+    print("=== General Chat ===")
+    print("Open this link in any browser to join the chat:")
+    print(CHAT_PAGE_URL)
+    print("")
+
+
+def _old_general_chat_unused():
     global SESSION_TOKEN
     if LOGGED_IN == "guest" or LOGGED_IN not in ACCOUNTS:
         prRed("You need an account to use general chat.")
