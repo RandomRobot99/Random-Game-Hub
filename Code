@@ -2,8 +2,6 @@ import random
 import base64
 import json
 import zlib
-import socket
-import threading
 
 
 def prRed(s): print("\033[91m {}\033[00m".format(s))
@@ -49,8 +47,7 @@ def print_class_line(number, class_name):
 
 ACCOUNTS = {}          # username -> {"username", "password", "character"}
 LOGGED_IN = None
-SESSION_TOKEN = None
-SERVER_ADDRESS = ("127.0.0.1", 5000)
+CHAT_MESSAGES = []
 
 
 def make_save_code(account):
@@ -79,19 +76,8 @@ def load_save_code(code):
     return None
 
 
-def server_request(address, request):
-    with socket.create_connection(address, timeout=5) as connection:
-        connection.sendall((json.dumps(request) + "\n").encode("utf-8"))
-        with connection.makefile("r", encoding="utf-8") as reader:
-            line = reader.readline()
-        if not line:
-            raise OSError("The server closed the connection.")
-        return json.loads(line)
-
-
 def account_menu():
     """Runs at startup. Returns the username of the logged-in player."""
-    global SESSION_TOKEN
     while True:
         print("=== Account Menu ===")
         prGreen("1. Create account")
@@ -103,22 +89,10 @@ def account_menu():
             username = input("Choose a username: ").strip()
             if not username:
                 print("Username can't be empty.")
-                continue
-            password = input("Choose a password: ").strip()
-            try:
-                result = server_request(
-                    SERVER_ADDRESS,
-                    {
-                        "action": "create_account",
-                        "username": username,
-                        "password": password,
-                    },
-                )
-            except (OSError, ValueError) as error:
-                prRed(f"Could not create account: {error}")
-                continue
-            if result.get("ok"):
-                SESSION_TOKEN = result["token"]
+            elif username in ACCOUNTS:
+                print("That username is taken this session. Log in instead, or pick another.")
+            else:
+                password = input("Choose a password: ").strip()
                 ACCOUNTS[username] = {
                     "username": username,
                     "password": password,
@@ -126,44 +100,23 @@ def account_menu():
                 }
                 prGreen("Account created!")
                 return username
-            prRed(result.get("error", "Could not create account."))
         elif choice == "2":
             username = input("Username: ").strip()
             password = input("Password: ").strip()
-            try:
-                result = server_request(
-                    SERVER_ADDRESS,
-                    {
-                        "action": "login",
-                        "username": username,
-                        "password": password,
-                    },
-                )
-            except (OSError, ValueError) as error:
-                prRed(f"Could not log in: {error}")
-                continue
-            if result.get("ok"):
-                SESSION_TOKEN = result["token"]
-                acc = ACCOUNTS.get(
-                    username,
-                    {"username": username, "password": password, "character": None},
-                )
-                acc["password"] = password
-                ACCOUNTS[username] = acc
+            acc = ACCOUNTS.get(username)
+            if acc and acc["password"] == password:
                 prCyan(f"Welcome back, {username}!")
                 return username
-            prRed(result.get("error", "Wrong username or password."))
+            prRed("Wrong username or password.")
         elif choice == "3":
             code = input("Paste your save code: ")
             acc = load_save_code(code)
             if acc:
-                SESSION_TOKEN = None
                 ACCOUNTS[acc["username"]] = acc
                 prYellow(f"Save code loaded. Welcome back, {acc['username']}!")
                 return acc["username"]
             prRed("That code is invalid or corrupted.")
         elif choice == "4":
-            SESSION_TOKEN = None
             prLightGray("Playing as guest. Your character won't be saveable.")
             return "guest"
         else:
@@ -185,72 +138,23 @@ def offer_save():
         print()
 
 
-def receive_chat_messages(reader):
-    try:
-        for line in reader:
-            data = json.loads(line)
-            if not isinstance(data, dict):
-                continue
-            if data.get("type") == "message":
-                print(f"\n{data['username']}: {data['message']}")
-            elif not data.get("ok", True):
-                print(f"\nServer error: {data.get('error', 'Unknown error')}")
-    except (OSError, ValueError):
-        pass
-
-
 def general_chat():
-    global SESSION_TOKEN
     if LOGGED_IN == "guest" or LOGGED_IN not in ACCOUNTS:
         prRed("You need an account to use general chat.")
         return
-    try:
-        address = SERVER_ADDRESS
-        if SESSION_TOKEN is None:
-            account = ACCOUNTS[LOGGED_IN]
-            result = server_request(
-                address,
-                {
-                    "action": "login",
-                    "username": LOGGED_IN,
-                    "password": account["password"],
-                },
-            )
-            if not result.get("ok"):
-                prRed(result.get("error", "Could not log in to chat."))
-                return
-            SESSION_TOKEN = result["token"]
-        with socket.create_connection(address, timeout=5) as connection:
-            subscribe = {"action": "subscribe", "token": SESSION_TOKEN}
-            connection.sendall((json.dumps(subscribe) + "\n").encode("utf-8"))
-            with connection.makefile("r", encoding="utf-8") as reader:
-                line = reader.readline()
-                if not line:
-                    raise OSError("The server closed the connection.")
-                response = json.loads(line)
-                if not response.get("ok"):
-                    prRed(response.get("error", "Could not join chat."))
-                    return
-                receiver = threading.Thread(
-                    target=receive_chat_messages, args=(reader,), daemon=True
-                )
-                receiver.start()
-                print("=== General Chat ===")
-                print("Type quit to leave.")
-                while True:
-                    message = input("> ").strip()
-                    if message.lower() == "quit":
-                        break
-                    if not message:
-                        continue
-                    request = {
-                        "action": "send_message",
-                        "token": SESSION_TOKEN,
-                        "message": message,
-                    }
-                    connection.sendall((json.dumps(request) + "\n").encode("utf-8"))
-    except (OSError, ValueError) as error:
-        prRed(f"Could not connect to chat: {error}")
+    print("=== General Chat (this session only) ===")
+    print("Messages are not shared or saved after you close the game.")
+    for username, text in CHAT_MESSAGES:
+        print(f"{username}: {text}")
+    print("Type quit to leave.")
+    while True:
+        message = input("> ").strip()
+        if message.lower() == "quit":
+            break
+        if not message:
+            continue
+        CHAT_MESSAGES.append((LOGGED_IN, message))
+        print(f"{LOGGED_IN}: {message}")
 
 
 def Watching():
