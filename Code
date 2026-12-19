@@ -2,6 +2,8 @@ import random
 import base64
 import json
 import zlib
+import socket
+import threading
 
 
 def prRed(s): print("\033[91m {}\033[00m".format(s))
@@ -47,6 +49,8 @@ def print_class_line(number, class_name):
 
 ACCOUNTS = {}          # username -> {"username", "password", "character"}
 LOGGED_IN = None
+SESSION_TOKEN = None
+SERVER_ADDRESS = None
 
 
 def make_save_code(account):
@@ -75,8 +79,33 @@ def load_save_code(code):
     return None
 
 
+def get_server_address():
+    global SERVER_ADDRESS
+    if SERVER_ADDRESS is None:
+        value = (
+            input("Server address (host:port) [127.0.0.1:5000]: ").strip()
+            or "127.0.0.1:5000"
+        )
+        host, separator, port = value.rpartition(":")
+        if not separator or not host:
+            raise ValueError("Use host:port, for example 127.0.0.1:5000.")
+        SERVER_ADDRESS = (host, int(port))
+    return SERVER_ADDRESS
+
+
+def server_request(address, request):
+    with socket.create_connection(address, timeout=5) as connection:
+        connection.sendall((json.dumps(request) + "\n").encode("utf-8"))
+        with connection.makefile("r", encoding="utf-8") as reader:
+            line = reader.readline()
+        if not line:
+            raise OSError("The server closed the connection.")
+        return json.loads(line)
+
+
 def account_menu():
     """Runs at startup. Returns the username of the logged-in player."""
+    global SESSION_TOKEN
     while True:
         print("=== Account Menu ===")
         prGreen("1. Create account")
@@ -88,10 +117,22 @@ def account_menu():
             username = input("Choose a username: ").strip()
             if not username:
                 print("Username can't be empty.")
-            elif username in ACCOUNTS:
-                print("That username is taken this session. Log in instead, or pick another.")
-            else:
-                password = input("Choose a password: ").strip()
+                continue
+            password = input("Choose a password: ").strip()
+            try:
+                result = server_request(
+                    get_server_address(),
+                    {
+                        "action": "create_account",
+                        "username": username,
+                        "password": password,
+                    },
+                )
+            except (OSError, ValueError) as error:
+                prRed(f"Could not create account: {error}")
+                continue
+            if result.get("ok"):
+                SESSION_TOKEN = result["token"]
                 ACCOUNTS[username] = {
                     "username": username,
                     "password": password,
@@ -99,23 +140,44 @@ def account_menu():
                 }
                 prGreen("Account created!")
                 return username
+            prRed(result.get("error", "Could not create account."))
         elif choice == "2":
             username = input("Username: ").strip()
             password = input("Password: ").strip()
-            acc = ACCOUNTS.get(username)
-            if acc and acc["password"] == password:
+            try:
+                result = server_request(
+                    get_server_address(),
+                    {
+                        "action": "login",
+                        "username": username,
+                        "password": password,
+                    },
+                )
+            except (OSError, ValueError) as error:
+                prRed(f"Could not log in: {error}")
+                continue
+            if result.get("ok"):
+                SESSION_TOKEN = result["token"]
+                acc = ACCOUNTS.get(
+                    username,
+                    {"username": username, "password": password, "character": None},
+                )
+                acc["password"] = password
+                ACCOUNTS[username] = acc
                 prCyan(f"Welcome back, {username}!")
                 return username
-            prRed("Wrong username or password.")
+            prRed(result.get("error", "Wrong username or password."))
         elif choice == "3":
             code = input("Paste your save code: ")
             acc = load_save_code(code)
             if acc:
+                SESSION_TOKEN = None
                 ACCOUNTS[acc["username"]] = acc
                 prYellow(f"Save code loaded. Welcome back, {acc['username']}!")
                 return acc["username"]
             prRed("That code is invalid or corrupted.")
         elif choice == "4":
+            SESSION_TOKEN = None
             prLightGray("Playing as guest. Your character won't be saveable.")
             return "guest"
         else:
@@ -135,6 +197,74 @@ def offer_save():
         print(make_save_code(ACCOUNTS[LOGGED_IN]))
         print("=== Paste it into option 3 next time you play ===")
         print()
+
+
+def receive_chat_messages(reader):
+    try:
+        for line in reader:
+            data = json.loads(line)
+            if not isinstance(data, dict):
+                continue
+            if data.get("type") == "message":
+                print(f"\n{data['username']}: {data['message']}")
+            elif not data.get("ok", True):
+                print(f"\nServer error: {data.get('error', 'Unknown error')}")
+    except (OSError, ValueError):
+        pass
+
+
+def general_chat():
+    global SESSION_TOKEN
+    if LOGGED_IN == "guest" or LOGGED_IN not in ACCOUNTS:
+        prRed("You need an account to use general chat.")
+        return
+    try:
+        address = get_server_address()
+        if SESSION_TOKEN is None:
+            account = ACCOUNTS[LOGGED_IN]
+            result = server_request(
+                address,
+                {
+                    "action": "login",
+                    "username": LOGGED_IN,
+                    "password": account["password"],
+                },
+            )
+            if not result.get("ok"):
+                prRed(result.get("error", "Could not log in to chat."))
+                return
+            SESSION_TOKEN = result["token"]
+        with socket.create_connection(address, timeout=5) as connection:
+            subscribe = {"action": "subscribe", "token": SESSION_TOKEN}
+            connection.sendall((json.dumps(subscribe) + "\n").encode("utf-8"))
+            with connection.makefile("r", encoding="utf-8") as reader:
+                line = reader.readline()
+                if not line:
+                    raise OSError("The server closed the connection.")
+                response = json.loads(line)
+                if not response.get("ok"):
+                    prRed(response.get("error", "Could not join chat."))
+                    return
+                receiver = threading.Thread(
+                    target=receive_chat_messages, args=(reader,), daemon=True
+                )
+                receiver.start()
+                print("=== General Chat ===")
+                print("Type quit to leave.")
+                while True:
+                    message = input("> ").strip()
+                    if message.lower() == "quit":
+                        break
+                    if not message:
+                        continue
+                    request = {
+                        "action": "send_message",
+                        "token": SESSION_TOKEN,
+                        "message": message,
+                    }
+                    connection.sendall((json.dumps(request) + "\n").encode("utf-8"))
+    except (OSError, ValueError) as error:
+        prRed(f"Could not connect to chat: {error}")
 
 
 def Watching():
@@ -748,7 +878,8 @@ def Game_Selection():
         prPurple("1. Violet Eyes.")
         prYellow("2. A Journey Across The Wasteland")
         prGreen("3. A Walk Through The Forest")
-        prRed("4. Quit")
+        prCyan("4. General Chat")
+        prRed("5. Quit")
         game_selection = input("Which game would you like to play: ")
         if game_selection == "1":
             print("Loading Game")
@@ -763,10 +894,12 @@ def Game_Selection():
         elif game_selection == "3":
             print("Apologies but this game doesn't exist.")
         elif game_selection == "4":
+            general_chat()
+        elif game_selection == "5":
             prRed("Thanks for playing! Goodbye.")
             break
         else:
-            print("Currently Violet Eyes is our only game.")
+            print("Invalid choice.")
 
 
 Game_Selection()
