@@ -176,12 +176,11 @@ class ChatHandler(socketserver.StreamRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser(description="Random Game Hub chat server")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=5000)
     parser.add_argument("--accounts", type=Path, default=Path("accounts.json"))
     args = parser.parse_args()
-    with ChatServer((args.host, args.port), args.accounts) as server:
-        print(f"Chat server listening on {args.host}:{args.port}")
+    address = ("127.0.0.1", 5000)
+    with ChatServer(address, args.accounts) as server:
+        print(f"Chat server listening on {address[0]}:{address[1]}")
         server.serve_forever()
 
 
