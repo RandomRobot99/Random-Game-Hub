@@ -50,7 +50,7 @@ def print_class_line(number, class_name):
 ACCOUNTS = {}          # username -> {"username", "password", "character"}
 LOGGED_IN = None
 SESSION_TOKEN = None
-SERVER_ADDRESS = None
+SERVER_ADDRESS = ("127.0.0.1", 5000)
 
 
 def make_save_code(account):
@@ -77,20 +77,6 @@ def load_save_code(code):
     except Exception:
         pass
     return None
-
-
-def get_server_address():
-    global SERVER_ADDRESS
-    if SERVER_ADDRESS is None:
-        value = (
-            input("Server address (host:port) [127.0.0.1:5000]: ").strip()
-            or "127.0.0.1:5000"
-        )
-        host, separator, port = value.rpartition(":")
-        if not separator or not host:
-            raise ValueError("Use host:port, for example 127.0.0.1:5000.")
-        SERVER_ADDRESS = (host, int(port))
-    return SERVER_ADDRESS
 
 
 def server_request(address, request):
@@ -121,7 +107,7 @@ def account_menu():
             password = input("Choose a password: ").strip()
             try:
                 result = server_request(
-                    get_server_address(),
+                    SERVER_ADDRESS,
                     {
                         "action": "create_account",
                         "username": username,
@@ -146,7 +132,7 @@ def account_menu():
             password = input("Password: ").strip()
             try:
                 result = server_request(
-                    get_server_address(),
+                    SERVER_ADDRESS,
                     {
                         "action": "login",
                         "username": username,
@@ -219,7 +205,7 @@ def general_chat():
         prRed("You need an account to use general chat.")
         return
     try:
-        address = get_server_address()
+        address = SERVER_ADDRESS
         if SESSION_TOKEN is None:
             account = ACCOUNTS[LOGGED_IN]
             result = server_request(
