@@ -1,6 +1,7 @@
 import random
 import base64
 import json
+import zlib
 
 
 def prRed(s): print("\033[91m {}\033[00m".format(s))
@@ -50,16 +51,24 @@ LOGGED_IN = None
 
 def make_save_code(account):
     """Turn an account into a copy-paste code."""
-    data = json.dumps(account)
-    return base64.b64encode(data.encode()).decode()
+    raw = json.dumps(
+        account, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    compressed = zlib.compress(raw, level=9)
+    return base64.b85encode(compressed).decode("ascii")
 
 
 def load_save_code(code):
     """Turn a save code back into an account. Returns None if invalid."""
     try:
-        data = base64.b64decode(code.strip().encode()).decode()
-        account = json.loads(data)
-        if "username" in account and "password" in account:
+        compressed = base64.b85decode(code.strip().encode("ascii"))
+        raw = zlib.decompress(compressed)
+        account = json.loads(raw.decode("utf-8"))
+        if (
+            isinstance(account, dict)
+            and "username" in account
+            and "password" in account
+        ):
             return account
     except Exception:
         pass
